@@ -5,6 +5,7 @@ import com.rifapro.app.data.NumberStatus
 import com.rifapro.app.data.Raffle
 import com.rifapro.app.data.buildRaffleCsv
 import com.rifapro.app.data.buildShareSummaryText
+import com.rifapro.app.data.buildWinnerNotificationText
 import com.rifapro.app.data.formatMoney
 import com.rifapro.app.data.isNewerVersion
 import com.rifapro.app.data.normalizePhoneForWhatsApp
@@ -94,5 +95,18 @@ class ModelsTest {
     fun whatsappPhoneNormalizationAddsCostaRicaCodeFor8Digits() {
         assertEquals("50688889999", normalizePhoneForWhatsApp("8888-9999"))
         assertEquals("13055550123", normalizePhoneForWhatsApp("+1 (305) 555-0123"))
+    }
+
+    @Test
+    fun winnerNotificationTextIncludesPrizeAndWinnerName() {
+        val base = Raffle(title = "Rifa Navideña", prize = "Smart TV 65 pulgadas", organizerName = "Francisco")
+        val entries = base.entries.map { e ->
+            if (e.number == "23") e.copy(status = NumberStatus.PAID, buyerName = "María") else e
+        }
+        val msg = buildWinnerNotificationText(base.copy(entries = entries), "23")
+        assertTrue(msg.contains("María"))
+        assertTrue(msg.contains("#23"))
+        assertTrue(msg.contains("Smart TV 65 pulgadas"))
+        assertTrue(msg.contains("GANADOR"))
     }
 }

@@ -36,8 +36,8 @@ android {
         applicationId = "com.rifapro.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 110
+        versionName = "1.1.0"
 
         buildConfigField("String", "API_BASE_URL", "\"https://rifapro-api.arrietaf-gamewire.workers.dev\"")
         buildConfigField("String", "GITHUB_REPO", "\"farrietap202/rifa-pro\"")

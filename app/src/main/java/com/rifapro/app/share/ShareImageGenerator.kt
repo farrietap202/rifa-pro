@@ -1,10 +1,12 @@
 package com.rifapro.app.share
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -563,80 +565,205 @@ object ShareImageGenerator {
         winnerNumber: String
     ): File = withContext(Dispatchers.Default) {
         val entry = raffle.entryFor(winnerNumber)
-        val bitmap = Bitmap.createBitmap(1080, 1080, Bitmap.Config.ARGB_8888)
+        val photo = loadBitmapSafe(raffle.imagePath)
+        val width = 1080
+        val height = if (photo != null) 1420 else 1200
+
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        // Rich celebratory emerald gradient background
         paint.shader = LinearGradient(
-            0f, 0f, 1080f, 1080f,
-            Color.parseColor("#0B7A5C"),
-            Color.parseColor("#052E23"),
+            0f, 0f, width.toFloat(), height.toFloat(),
+            Color.parseColor("#0D8A67"),
+            Color.parseColor("#04261D"),
             Shader.TileMode.CLAMP
         )
-        canvas.drawRect(0f, 0f, 1080f, 1080f, paint)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         paint.shader = null
 
-        val card = RectF(64f, 64f, 1016f, 1016f)
-        paint.color = Color.argb(35, 255, 255, 255)
+        // Subtle confetti sparkles across background
+        val confettiColors = intArrayOf(
+            Color.argb(120, 251, 191, 36),
+            Color.argb(95, 167, 243, 208),
+            Color.argb(80, 255, 255, 255),
+            Color.argb(110, 245, 158, 11)
+        )
+        val confettiSeeds = arrayOf(
+            floatArrayOf(110f, 130f, 12f), floatArrayOf(960f, 170f, 16f),
+            floatArrayOf(170f, 340f, 9f), floatArrayOf(910f, 390f, 11f),
+            floatArrayOf(140f, 640f, 14f), floatArrayOf(940f, 700f, 10f),
+            floatArrayOf(180f, 980f, 12f), floatArrayOf(900f, 1040f, 15f),
+            floatArrayOf(300f, 115f, 8f), floatArrayOf(780f, 125f, 9f)
+        )
+        confettiSeeds.forEachIndexed { idx, pt ->
+            paint.color = confettiColors[idx % confettiColors.size]
+            canvas.drawCircle(pt[0], pt[1], pt[2], paint)
+        }
+
+        val card = RectF(56f, 56f, width - 56f, height - 56f)
+        paint.color = Color.argb(42, 255, 255, 255)
         canvas.drawRoundRect(card, 48f, 48f, paint)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 4f
+        paint.strokeWidth = 5f
         paint.color = Color.parseColor("#FBBF24")
         canvas.drawRoundRect(card, 48f, 48f, paint)
         paint.style = Paint.Style.FILL
 
-        val topPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FCD34D")
-            textSize = 42f
+        var y = 112f
+
+        // Golden top celebration pill
+        val pillRect = RectF(130f, y, width - 130f, y + 66f)
+        paint.color = Color.parseColor("#FBBF24")
+        canvas.drawRoundRect(pillRect, 33f, 33f, paint)
+        val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2A1900")
+            textSize = 29f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("¡NÚMERO GANADOR!", 540f, 200f, topPaint)
+        drawCenteredText(canvas, "🎉  ¡FELICIDADES, ERES EL GANADOR!  🎉", pillRect, pillTextPaint)
+        y += 98f
 
-        val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F59E0B")
+        // Optional raffle photo cleanly framed
+        if (photo != null) {
+            val imgRect = RectF(120f, y, width - 120f, y + 270f)
+            val clip = Path().apply { addRoundRect(imgRect, 28f, 28f, Path.Direction.CW) }
+            canvas.save()
+            canvas.clipPath(clip)
+            drawCenterCrop(canvas, photo, imgRect, paint)
+            canvas.restore()
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 4f
+            paint.color = Color.argb(180, 251, 191, 36)
+            canvas.drawRoundRect(imgRect, 28f, 28f, paint)
+            paint.style = Paint.Style.FILL
+            photo.recycle()
+            y += 302f
         }
-        canvas.drawCircle(540f, 460f, 190f, circlePaint)
+
+        // Winning number golden medal
+        val medalCenterY = y + 170f
+        paint.color = Color.argb(60, 251, 191, 36)
+        canvas.drawCircle(width / 2f, medalCenterY, 178f, paint)
+        paint.shader = LinearGradient(
+            width / 2f - 148f, medalCenterY - 148f,
+            width / 2f + 148f, medalCenterY + 148f,
+            Color.parseColor("#FDE68A"),
+            Color.parseColor("#D97706"),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(width / 2f, medalCenterY, 148f, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 6f
+        paint.color = Color.WHITE
+        canvas.drawCircle(width / 2f, medalCenterY, 134f, paint)
+        paint.style = Paint.Style.FILL
+
+        val numLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#451A03")
+            textSize = 24f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText("NÚMERO", width / 2f, medalCenterY - 62f, numLabelPaint)
 
         val winPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#1B1200")
-            textSize = 180f
+            color = Color.parseColor("#1B1100")
+            textSize = 148f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText(winnerNumber, 540f, 522f, winPaint)
+        canvas.drawText(winnerNumber, width / 2f, medalCenterY + 58f, winPaint)
 
+        y = medalCenterY + 210f
+
+        // Winner name
+        val winnerName = entry.buyerName.trim().ifBlank { "Ganador oficial" }
+        val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#A7F3D0")
+            textSize = 48f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val nameLayout = StaticLayout.Builder
+            .obtain(winnerName, 0, winnerName.length, namePaint, width - 190)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setMaxLines(2)
+            .build()
+        canvas.save()
+        canvas.translate(95f, y)
+        nameLayout.draw(canvas)
+        canvas.restore()
+        y += nameLayout.height + 28f
+
+        // Prominent Prize Title Box
+        val prizeText = raffle.prize.trim().ifBlank { raffle.title }
+        val prizeBoxPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FEF3C7")
+            textSize = 40f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val prizeLayout = StaticLayout.Builder
+            .obtain(prizeText, 0, prizeText.length, prizeBoxPaint, width - 250)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(6f, 1f)
+            .setMaxLines(3)
+            .build()
+        val prizeBoxH = 68f + prizeLayout.height + 26f
+        val prizeBox = RectF(100f, y, width - 100f, y + prizeBoxH)
+        paint.color = Color.argb(60, 0, 0, 0)
+        canvas.drawRoundRect(prizeBox, 28f, 28f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        paint.color = Color.parseColor("#FBBF24")
+        canvas.drawRoundRect(prizeBox, 28f, 28f, paint)
+        paint.style = Paint.Style.FILL
+
+        val prizeHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FBBF24")
+            textSize = 24f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText("🏆  PREMIO  🏆", width / 2f, prizeBox.top + 42f, prizeHeaderPaint)
+        canvas.save()
+        canvas.translate(125f, prizeBox.top + 60f)
+        prizeLayout.draw(canvas)
+        canvas.restore()
+        y = prizeBox.bottom + 30f
+
+        // Raffle title & meta
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 48f
+            textSize = 34f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText(raffle.title.take(28), 540f, 750f, titlePaint)
+        canvas.drawText(raffle.title.take(36), width / 2f, y + 26f, titlePaint)
+        y += 58f
 
-        val winnerName = entry.buyerName.ifBlank { "Sin comprador registrado" }
-        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#A7F3D0")
-            textSize = 42f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        canvas.drawText(winnerName, 540f, 822f, namePaint)
-
-        if (raffle.prize.isNotBlank()) {
-            val prizePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                textSize = 32f
+        val meta = listOfNotNull(
+            raffle.drawDate.takeIf { it.isNotBlank() }?.let { "Sorteo: $it" },
+            raffle.organizerName.takeIf { it.isNotBlank() }?.let { "Organiza: $it" }
+        ).joinToString("  ·  ")
+        if (meta.isNotBlank()) {
+            val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(215, 255, 255, 255)
+                textSize = 25f
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText("Premio: ${raffle.prize}", 540f, 886f, prizePaint)
+            canvas.drawText(meta.take(56), width / 2f, y + 18f, metaPaint)
         }
 
         val brand = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(190, 255, 255, 255)
-            textSize = 26f
+            color = Color.argb(200, 255, 255, 255)
+            textSize = 25f
             textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("RifaPro", 540f, 962f, brand)
+        canvas.drawText("¡Gracias por participar! · RifaPro", width / 2f, card.bottom - 38f, brand)
 
         saveBitmapToCache(context, bitmap, "ganador_${raffle.shareCode}_$winnerNumber.png")
     }
@@ -701,35 +828,109 @@ object ShareImageGenerator {
         return file
     }
 
-    fun shareImage(context: Context, file: File, caption: String? = null) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            if (!caption.isNullOrBlank()) {
-                putExtra(Intent.EXTRA_TEXT, caption)
+    fun shareImage(context: Context, file: File, caption: String? = null): Boolean {
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (!caption.isNullOrBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, caption)
+                }
+                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "Compartir imagen de la rifa"))
+            val chooser = Intent.createChooser(sendIntent, "Compartir imagen de la rifa").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
     }
 
-    fun shareText(context: Context, text: String, title: String = "Compartir rifa") {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
+    fun shareImageToWhatsApp(
+        context: Context,
+        file: File,
+        phone: String,
+        caption: String
+    ): Boolean {
+        val waPkg = findInstalledWhatsAppPackage(context)
+        if (waPkg == null) {
+            return shareImage(context, file, caption)
         }
-        context.startActivity(Intent.createChooser(intent, title))
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                setPackage(waPkg)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_TEXT, caption)
+                val digits = normalizePhoneForWhatsApp(phone)
+                if (digits.length >= 7) {
+                    putExtra("jid", "$digits@s.whatsapp.net")
+                }
+                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(intent)
+            true
+        }.getOrElse {
+            shareImage(context, file, caption)
+        }
     }
 
-    fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun findInstalledWhatsAppPackage(context: Context): String? {
+        val pm = context.packageManager
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            val installed = runCatching {
+                pm.getPackageInfo(pkg, PackageManager.GET_ACTIVITIES)
+                true
+            }.getOrDefault(false)
+            if (installed) return pkg
         }
-        context.startActivity(Intent.createChooser(intent, chooserTitle))
+        return null
+    }
+
+    fun shareText(context: Context, text: String, title: String = "Compartir rifa"): Boolean {
+        return runCatching {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(sendIntent, title).apply {
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String): Boolean {
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
     }
 
     fun copyToClipboard(context: Context, label: String, text: String) {
@@ -745,7 +946,9 @@ object ShareImageGenerator {
             "https://wa.me/?text=${Uri.encode(message)}"
         }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
         return try {
             context.startActivity(intent)

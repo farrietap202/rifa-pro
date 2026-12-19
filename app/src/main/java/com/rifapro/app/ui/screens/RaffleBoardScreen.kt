@@ -22,14 +22,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.ViewComfy
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -84,6 +87,8 @@ fun RaffleBoardScreen(
     onEditRaffle: (Raffle) -> Unit,
     onShareRaffle: (Raffle) -> Unit,
     onOpenDraw: (Raffle) -> Unit,
+    onNotifyWinner: (Raffle, String) -> Unit,
+    onToggleArchive: (Raffle) -> Unit,
     onOpenRequests: () -> Unit,
     onEditNumbers: (numbers: List<String>, initialEntry: NumberEntry?) -> Unit,
     modifier: Modifier = Modifier
@@ -243,21 +248,49 @@ fun RaffleBoardScreen(
                                 )
                             }
 
+                            if (raffle.archived) {
+                                Spacer(Modifier.height(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "📁 En Almacenadas / Realizadas",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        TextButton(
+                                            onClick = { onToggleArchive(raffle) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Unarchive, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Restaurar", fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+
                             if (raffle.winnerNumber != null) {
                                 Spacer(Modifier.height(10.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = semantic.goldSoft,
                                     border = BorderStroke(1.dp, semantic.gold),
                                     onClick = { onOpenDraw(raffle) },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
                                             Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = semantic.gold)
                                             Spacer(Modifier.width(8.dp))
                                             val wEntry = raffle.entryFor(raffle.winnerNumber)
@@ -265,8 +298,57 @@ fun RaffleBoardScreen(
                                                 text = "Ganador #${raffle.winnerNumber}" +
                                                     if (wEntry.buyerName.isNotBlank()) " · ${wEntry.buyerName}" else "",
                                                 style = MaterialTheme.typography.labelLarge,
-                                                color = semantic.reservedFg
+                                                color = semantic.reservedFg,
+                                                modifier = Modifier.weight(1f)
                                             )
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = semantic.whatsapp,
+                                                onClick = { onNotifyWinner(raffle, raffle.winnerNumber) },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.Center
+                                                ) {
+                                                    Icon(Icons.Rounded.Message, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(5.dp))
+                                                    Text(
+                                                        "Notificar ganador",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = Color.White,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                            if (!raffle.archived) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = MaterialTheme.colorScheme.surface,
+                                                    border = BorderStroke(1.dp, semantic.gold),
+                                                    onClick = { onToggleArchive(raffle) }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(Icons.Rounded.Archive, contentDescription = null, tint = semantic.reservedFg, modifier = Modifier.size(16.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text(
+                                                            "Realizada",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = semantic.reservedFg
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -401,6 +483,12 @@ fun RaffleBoardScreen(
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { onToggleArchive(raffle) }) {
+                                Icon(
+                                    if (raffle.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive,
+                                    contentDescription = if (raffle.archived) "Restaurar rifa" else "Mandar a realizadas"
+                                )
+                            }
                             IconButton(onClick = { onShareRaffle(raffle) }) {
                                 Icon(Icons.Rounded.Share, contentDescription = "Compartir")
                             }

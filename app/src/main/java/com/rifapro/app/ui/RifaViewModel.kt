@@ -20,6 +20,7 @@ import com.rifapro.app.data.ThemeMode
 import com.rifapro.app.data.TicketRequest
 import com.rifapro.app.data.buildRaffleCsv
 import com.rifapro.app.data.buildShareSummaryText
+import com.rifapro.app.data.buildWinnerNotificationText
 import com.rifapro.app.data.defaultEntries
 import com.rifapro.app.data.generateAdminToken
 import com.rifapro.app.data.generateShareCode
@@ -50,6 +51,14 @@ sealed class UpdateUiState {
     data class Error(val message: String) : UpdateUiState()
 }
 
+sealed class ShareCommand {
+    data class Image(val file: File, val caption: String?) : ShareCommand()
+    data class ImageToWhatsApp(val file: File, val phone: String, val caption: String) : ShareCommand()
+    data class Text(val text: String, val title: String) : ShareCommand()
+    data class FileExport(val file: File, val mimeType: String, val title: String) : ShareCommand()
+    data class WhatsAppChat(val phone: String, val message: String) : ShareCommand()
+}
+
 class RifaViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as RifaProApp
     private val repo = app.repository
@@ -77,6 +86,9 @@ class RifaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val _shareCommands = MutableSharedFlow<ShareCommand>(extraBufferCapacity = 8)
+    val shareCommands: SharedFlow<ShareCommand> = _shareCommands.asSharedFlow()
 
     init {
         // Silently check pending requests every 8 seconds while the app is open
@@ -246,19 +258,31 @@ class RifaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleArchiveRaffle(raffleId: String) {
+        var nowArchived: Boolean? = null
         repo.mutateDatabase { db ->
             val next = db.raffles.map { r ->
                 if (r.id == raffleId) {
                     val arch = !r.archived
+                    nowArchived = arch
                     r.copy(
                         archived = arch,
                         updatedAt = System.currentTimeMillis(),
-                        activityLog = (listOf(ActivityEvent(message = if (arch) "Rifa archivada" else "Rifa restaurada")) + r.activityLog).take(80)
+                        activityLog = (listOf(ActivityEvent(message = if (arch) "Rifa movida a Almacenadas / Realizadas" else "Rifa restaurada a Activas")) + r.activityLog).take(80)
                     )
                 } else r
             }
-            val active = if (db.activeRaffleId == raffleId) next.firstOrNull { !it.archived }?.id else db.activeRaffleId
+            val active = if (db.activeRaffleId == raffleId && nowArchived == true) {
+                next.firstOrNull { !it.archived }?.id ?: raffleId
+            } else {
+                db.activeRaffleId
+            }
             db.copy(activeRaffleId = active ?: next.firstOrNull()?.id, raffles = next)
+        }
+        nowArchived?.let { arch ->
+            emitMessage(
+                if (arch) "Rifa enviada a Almacenadas / Realizadas"
+                else "Rifa restaurada a Activas"
+            )
         }
     }
 
@@ -539,13 +563,14 @@ class RifaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun shareAvailableImage(raffle: Raffle, darkCard: Boolean) {
+        emitMessage("Generando imagen...")
         viewModelScope.launch {
             _isGeneratingImage.value = true
             try {
                 val url = if (raffle.cloudSynced) shareUrlFor(raffle) else null
                 val file = ShareImageGenerator.generateAvailableNumbersCard(app, raffle, url, darkCard)
                 val caption = buildShareSummaryText(raffle, url)
-                ShareImageGenerator.shareImage(app, file, caption)
+                _shareCommands.emit(ShareCommand.Image(file, caption))
             } catch (e: Throwable) {
                 emitMessage("No se pudo generar la imagen: ${e.message}")
             } finally {
@@ -559,7 +584,9 @@ class RifaViewModel(application: Application) : AndroidViewModel(application) {
             _isGeneratingImage.value = true
             try {
                 val file = ShareImageGenerator.generateBuyerReceiptCard(app, raffle, buyer, darkCard)
-                ShareImageGenerator.shareImage(app, file, "Comprobante de ${buyer.name} · ${raffle.title}")
+                _shareCommands.emit(
+                    ShareCommand.Image(file, "Comprobante de ${buyer.name} · ${raffle.title}")
+                )
             } catch (e: Throwable) {
                 emitMessage("No se pudo generar el comprobante: ${e.message}")
             } finally {
@@ -573,9 +600,32 @@ class RifaViewModel(application: Application) : AndroidViewModel(application) {
             _isGeneratingImage.value = true
             try {
                 val file = ShareImageGenerator.generateWinnerCard(app, raffle, winnerNumber)
-                ShareImageGenerator.shareImage(app, file, "¡Número ganador #$winnerNumber en ${raffle.title}!")
+                val caption = buildWinnerNotificationText(raffle, winnerNumber)
+                _shareCommands.emit(ShareCommand.Image(file, caption))
             } catch (e: Throwable) {
                 emitMessage("Error al generar tarjeta: ${e.message}")
+            } finally {
+                _isGeneratingImage.value = false
+            }
+        }
+    }
+
+    fun notifyWinnerByWhatsApp(raffle: Raffle, winnerNumber: String, includeImage: Boolean) {
+        val entry = raffle.entryFor(winnerNumber)
+        val caption = buildWinnerNotificationText(raffle, winnerNumber)
+        if (!includeImage) {
+            _shareCommands.tryEmit(ShareCommand.WhatsAppChat(entry.buyerPhone, caption))
+            return
+        }
+        viewModelScope.launch {
+            _isGeneratingImage.value = true
+            try {
+                val file = ShareImageGenerator.generateWinnerCard(app, raffle, winnerNumber)
+                _shareCommands.emit(
+                    ShareCommand.ImageToWhatsApp(file, entry.buyerPhone, caption)
+                )
+            } catch (e: Throwable) {
+                emitMessage("Error al generar tarjeta del ganador: ${e.message}")
             } finally {
                 _isGeneratingImage.value = false
             }
@@ -587,6 +637,8 @@ class RifaViewModel(application: Application) : AndroidViewModel(application) {
         if (copyOnly) {
             ShareImageGenerator.copyToClipboard(app, "Enlace RifaPro", url)
             emitMessage("Enlace copiado")
+        } else {
+            emitMessage("Sincronizando enlace para compartir...")
         }
         syncRaffleToCloud(raffle, includeImage = false, silent = true) { result ->
             if (result.isSuccess) {
@@ -596,9 +648,14 @@ class RifaViewModel(application: Application) : AndroidViewModel(application) {
                     emitMessage("Enlace sincronizado y copiado")
                 } else {
                     val text = buildShareSummaryText(raffle, finalUrl)
-                    ShareImageGenerator.shareText(app, text, "Compartir enlace de rifa")
+                    _shareCommands.tryEmit(ShareCommand.Text(text, "Compartir enlace de rifa"))
                 }
             } else {
+                // Even if offline, let user share the link text directly with a clear notice
+                if (!copyOnly) {
+                    val text = buildShareSummaryText(raffle, url)
+                    _shareCommands.tryEmit(ShareCommand.Text(text, "Compartir enlace de rifa"))
+                }
                 emitMessage(result.exceptionOrNull()?.message ?: "Sin conexión para sincronizar el enlace")
             }
         }
@@ -612,7 +669,7 @@ class RifaViewModel(application: Application) : AndroidViewModel(application) {
                 val safeName = raffle.title.filter(Char::isLetterOrDigit).ifBlank { "rifa" }.take(20)
                 val file = File(dir, "${safeName}_numeros.csv")
                 file.writeText(csv, Charsets.UTF_8)
-                ShareImageGenerator.shareFile(app, file, "text/csv", "Exportar CSV")
+                _shareCommands.emit(ShareCommand.FileExport(file, "text/csv", "Exportar CSV"))
             }.onFailure {
                 emitMessage("Error al exportar CSV")
             }
@@ -626,7 +683,9 @@ class RifaViewModel(application: Application) : AndroidViewModel(application) {
                 val dir = File(app.cacheDir, "exports").apply { mkdirs() }
                 val file = File(dir, "rifapro_respaldo.json")
                 file.writeText(jsonText, Charsets.UTF_8)
-                ShareImageGenerator.shareFile(app, file, "application/json", "Exportar respaldo RifaPro")
+                _shareCommands.emit(
+                    ShareCommand.FileExport(file, "application/json", "Exportar respaldo RifaPro")
+                )
             }.onFailure {
                 emitMessage("Error al exportar respaldo")
             }

@@ -266,6 +266,29 @@ fun normalizePhoneForWhatsApp(raw: String): String {
     return if (digits.length == 8) "506$digits" else digits
 }
 
+fun buildWinnerNotificationText(raffle: Raffle, winnerNumber: String): String {
+    val entry = raffle.entryFor(winnerNumber)
+    val sb = StringBuilder()
+    sb.append("🎉🏆 ")
+    if (entry.buyerName.isNotBlank()) {
+        sb.append("¡Felicidades *${entry.buyerName.trim()}*! ")
+    } else {
+        sb.append("¡Felicidades! ")
+    }
+    sb.appendLine("Eres el GANADOR de la rifa *${raffle.title}* con el número *#$winnerNumber*.")
+    if (raffle.prize.isNotBlank()) {
+        sb.appendLine("🎁 Premio: *${raffle.prize}*")
+    }
+    if (raffle.drawDate.isNotBlank()) {
+        sb.appendLine("📅 Sorteo: ${raffle.drawDate}")
+    }
+    if (raffle.organizerName.isNotBlank()) {
+        sb.appendLine("Organiza: ${raffle.organizerName}")
+    }
+    sb.append("¡Gracias por participar! 🙌")
+    return sb.toString().trim()
+}
+
 fun buildShareUrl(baseUrl: String, shareCode: String): String =
     "${baseUrl.trimEnd('/')}/r/$shareCode"
 

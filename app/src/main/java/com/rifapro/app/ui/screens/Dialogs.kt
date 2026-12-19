@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -158,12 +162,17 @@ fun RaffleEditorDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp),
+                .systemBarsPadding()
+                .imePadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp
@@ -171,7 +180,7 @@ fun RaffleEditorDialog(
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 22.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -483,9 +492,11 @@ fun NumberDetailSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
+                .padding(bottom = 24.dp)
         ) {
             Text(
                 text = if (sortedNums.size == 1) "Número #${sortedNums.first()}"
@@ -688,8 +699,10 @@ fun ShareOptionsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 30.dp)
+                .padding(bottom = 24.dp)
         ) {
             Text("Compartir rifa", style = MaterialTheme.typography.titleLarge)
             Text(
@@ -833,7 +846,8 @@ fun DrawDialog(
     raffle: Raffle,
     onDismiss: () -> Unit,
     onSaveWinner: (winnerNumber: String, methodLabel: String) -> Unit,
-    onShareWinner: (winnerNumber: String) -> Unit
+    onNotifyWinner: (winnerNumber: String) -> Unit,
+    onArchiveRaffle: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -852,8 +866,19 @@ fun DrawDialog(
         }
     }
 
-    Dialog(onDismissRequest = { if (!isSpinning) onDismiss() }) {
+    Dialog(
+        onDismissRequest = { if (!isSpinning) onDismiss() },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
         Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .systemBarsPadding()
+                .imePadding()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 8.dp
@@ -978,13 +1003,32 @@ fun DrawDialog(
 
                 if (drawnWinner != null && !isSpinning) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { onShareWinner(drawnWinner!!) },
-                        modifier = Modifier.fillMaxWidth()
+                    Button(
+                        onClick = { onNotifyWinner(drawnWinner!!) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = semantic.whatsapp,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(14.dp)
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Compartir imagen del ganador")
+                        Icon(Icons.Rounded.Message, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Notificar al ganador (Imagen + WA)")
+                    }
+                    if (!raffle.archived) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = {
+                                onArchiveRaffle()
+                                onDismiss()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Archive, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Mover a Almacenadas / Realizadas")
+                        }
                     }
                 }
 
@@ -1025,6 +1069,136 @@ fun DrawDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun WinnerNotifySheet(
+    raffle: Raffle,
+    winnerNumber: String,
+    isBusy: Boolean,
+    onSendImageWhatsApp: () -> Unit,
+    onShareImage: () -> Unit,
+    onSendTextWhatsApp: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val entry = remember(raffle.entries, winnerNumber) { raffle.entryFor(winnerNumber) }
+    val semantic = RifaTheme.colors
+    val winnerName = entry.buyerName.ifBlank { "Ganador oficial" }
+    val prizeLabel = raffle.prize.ifBlank { raffle.title }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = semantic.goldSoft,
+                border = BorderStroke(2.dp, semantic.gold),
+                modifier = Modifier.size(64.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("🏆", fontSize = 30.sp)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Notificar al ganador", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Número #$winnerNumber · $winnerName",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "Premio: $prizeLabel",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            if (entry.buyerPhone.isNotBlank()) {
+                Text(
+                    text = "Teléfono: ${entry.buyerPhone}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Button(
+                onClick = {
+                    onSendImageWhatsApp()
+                    onDismiss()
+                },
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = semantic.whatsapp,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                if (isBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(Icons.Rounded.Message, contentDescription = null)
+                }
+                Spacer(Modifier.width(10.dp))
+                Text("Enviar imagen por WhatsApp")
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Button(
+                onClick = {
+                    onShareImage()
+                    onDismiss()
+                },
+                enabled = !isBusy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Rounded.Image, contentDescription = null)
+                Spacer(Modifier.width(10.dp))
+                Text("Compartir imagen de felicitación")
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = {
+                    onSendTextWhatsApp()
+                    onDismiss()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Enviar solo mensaje por WhatsApp")
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "La imagen incluye \"¡Felicidades, eres el ganador!\", el número #$winnerNumber, el nombre y el título del premio.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

@@ -1,10 +1,12 @@
 package com.rifapro.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -41,6 +44,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -63,6 +67,7 @@ import com.rifapro.app.data.buildShareSummaryText
 import com.rifapro.app.notifications.NotificationHelper
 import com.rifapro.app.share.ShareImageGenerator
 import com.rifapro.app.ui.RifaViewModel
+import com.rifapro.app.ui.ShareCommand
 import com.rifapro.app.ui.UpdateUiState
 import com.rifapro.app.ui.screens.BuyersScreen
 import com.rifapro.app.ui.screens.DrawDialog
@@ -72,8 +77,10 @@ import com.rifapro.app.ui.screens.RaffleBoardScreen
 import com.rifapro.app.ui.screens.RaffleEditorDialog
 import com.rifapro.app.ui.screens.RequestsScreen
 import com.rifapro.app.ui.screens.ShareOptionsSheet
+import com.rifapro.app.ui.screens.WinnerNotifySheet
 import com.rifapro.app.ui.theme.RifaProTheme
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.system.exitProcess
 
 class MainActivity : ComponentActivity() {
     private val viewModel: RifaViewModel by viewModels()
@@ -129,7 +136,21 @@ private fun RifaProRootScreen(viewModel: RifaViewModel) {
     var editingRaffle by remember { mutableStateOf<Raffle?>(null) }
     var shareTargetRaffle by remember { mutableStateOf<Raffle?>(null) }
     var drawTargetRaffle by remember { mutableStateOf<Raffle?>(null) }
+    var winnerNotifyTarget by remember { mutableStateOf<Pair<Raffle, String>?>(null) }
+    var archiveConfirmRaffle by remember { mutableStateOf<Raffle?>(null) }
+    var showExitConfirm by remember { mutableStateOf(false) }
     var editingNumbers by remember { mutableStateOf<Pair<List<String>, NumberEntry?>?>(null) }
+
+    val activity = context as? Activity
+
+    // Handle Back button: return to Home tab, or confirm full app exit
+    BackHandler {
+        if (selectedTab != 0) {
+            viewModel.selectTab(0)
+        } else {
+            showExitConfirm = true
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -149,6 +170,23 @@ private fun RifaProRootScreen(viewModel: RifaViewModel) {
     LaunchedEffect(Unit) {
         viewModel.messages.collectLatest { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    // Launch all Android share intents from the Activity context (fixes silent failure on Android 9+)
+    LaunchedEffect(activity) {
+        viewModel.shareCommands.collectLatest { cmd ->
+            val host = activity ?: context
+            val ok = when (cmd) {
+                is ShareCommand.Image -> ShareImageGenerator.shareImage(host, cmd.file, cmd.caption)
+                is ShareCommand.ImageToWhatsApp -> ShareImageGenerator.shareImageToWhatsApp(host, cmd.file, cmd.phone, cmd.caption)
+                is ShareCommand.Text -> ShareImageGenerator.shareText(host, cmd.text, cmd.title)
+                is ShareCommand.FileExport -> ShareImageGenerator.shareFile(host, cmd.file, cmd.mimeType, cmd.title)
+                is ShareCommand.WhatsAppChat -> ShareImageGenerator.openWhatsApp(host, cmd.phone, cmd.message)
+            }
+            if (!ok) {
+                viewModel.emitMessage("No se encontró una aplicación para compartir")
+            }
         }
     }
 
@@ -293,6 +331,11 @@ private fun RifaProRootScreen(viewModel: RifaViewModel) {
                     },
                     onShareRaffle = { r -> shareTargetRaffle = r },
                     onOpenDraw = { r -> drawTargetRaffle = r },
+                    onNotifyWinner = { r, winNum -> winnerNotifyTarget = r to winNum },
+                    onToggleArchive = { r ->
+                        if (r.archived) viewModel.toggleArchiveRaffle(r.id)
+                        else archiveConfirmRaffle = r
+                    },
                     onOpenRequests = { viewModel.selectTab(1) },
                     onEditNumbers = { nums, entry -> editingNumbers = nums to entry }
                 )
@@ -326,6 +369,7 @@ private fun RifaProRootScreen(viewModel: RifaViewModel) {
                     onToggleArchive = { id -> viewModel.toggleArchiveRaffle(id) },
                     onDeleteRaffle = { r -> viewModel.deleteRaffle(r) },
                     onOpenDraw = { r -> drawTargetRaffle = r },
+                    onNotifyWinner = { r, winNum -> winnerNotifyTarget = r to winNum },
                     onSetThemeMode = { viewModel.setThemeMode(it) },
                     onSetDefaultCurrency = { viewModel.setDefaultCurrency(it) },
                     onSetNotifications = { viewModel.setNotificationsEnabled(it) },
@@ -417,7 +461,72 @@ private fun RifaProRootScreen(viewModel: RifaViewModel) {
             raffle = target,
             onDismiss = { drawTargetRaffle = null },
             onSaveWinner = { num, method -> viewModel.recordWinner(target.id, num, method) },
-            onShareWinner = { num -> viewModel.shareWinnerCard(target, num) }
+            onNotifyWinner = { num ->
+                val latest = db.raffles.find { it.id == target.id } ?: target
+                winnerNotifyTarget = latest to num
+            },
+            onArchiveRaffle = { viewModel.toggleArchiveRaffle(target.id) }
+        )
+    }
+
+    winnerNotifyTarget?.let { (target, winNum) ->
+        WinnerNotifySheet(
+            raffle = target,
+            winnerNumber = winNum,
+            isBusy = isGeneratingImage,
+            onSendImageWhatsApp = { viewModel.notifyWinnerByWhatsApp(target, winNum, includeImage = true) },
+            onShareImage = { viewModel.shareWinnerCard(target, winNum) },
+            onSendTextWhatsApp = { viewModel.notifyWinnerByWhatsApp(target, winNum, includeImage = false) },
+            onDismiss = { winnerNotifyTarget = null }
+        )
+    }
+
+    archiveConfirmRaffle?.let { target ->
+        AlertDialog(
+            onDismissRequest = { archiveConfirmRaffle = null },
+            title = { Text("¿Enviar a Realizadas?") },
+            text = {
+                Text("\"${target.title}\" se moverá a la carpeta de Almacenadas / Realizadas (en la pestaña Más). Podrás consultarla, notificar al ganador o restaurarla cuando quieras.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.toggleArchiveRaffle(target.id)
+                        archiveConfirmRaffle = null
+                    }
+                ) {
+                    Text("Sí, almacenar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { archiveConfirmRaffle = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            title = { Text("¿Salir de RifaPro?") },
+            text = { Text("Todas tus rifas están guardadas automáticamente.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showExitConfirm = false
+                        activity?.finishAndRemoveTask()
+                        exitProcess(0)
+                    }
+                ) {
+                    Text("Salir", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirm = false }) {
+                    Text("Cancelar")
+                }
+            }
         )
     }
 }
