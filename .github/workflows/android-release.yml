@@ -1,0 +1,67 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Restore release keystore (if configured in secrets)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RIFAPRO_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RIFAPRO_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RIFAPRO_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RIFAPRO_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > rifapro-release.jks
+            cat <<EOF > signing.properties
+          storeFile=rifapro-release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+          fi
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --no-daemon
+
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare APK artifact
+        run: |
+          VERSION="${GITHUB_REF_NAME:-v1.0.0}"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/RifaPro-${VERSION}.apk"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/RifaPro-*.apk
+          generate_release_notes: true

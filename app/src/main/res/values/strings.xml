@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RifaPro</string>
+    <string name="notification_channel_requests">Solicitudes de números</string>
+    <string name="notification_channel_requests_desc">Avisos cuando alguien solicita números desde el enlace compartido de una rifa.</string>
+</resources>

@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rifapro-api",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-18",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rifapro-db",
+      "database_id": "20f11b31-d18d-4a63-b91c-af47ea3b878b"
+    }
+  ],
+  "vars": {
+    "GITHUB_REPO": "farrietap202/rifa-pro"
+  }
+}

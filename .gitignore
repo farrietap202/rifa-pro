@@ -1,0 +1,28 @@
+# Gradle & Android
+.gradle/
+.kotlin/
+.android-home/
+build/
+app/build/
+dist/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Local config & secrets
+local.properties
+signing.properties
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Node / Wrangler
+cloudflare-worker/.wrangler/
+cloudflare-worker/node_modules/
